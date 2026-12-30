@@ -46,7 +46,21 @@ Local password accounts are for development on loopback with no providers config
 
 A batch contains up to 512 cells. If it costs more than the available balance, the server rejects the entire batch with HTTP 429. Erasing, undo, and redo cost the same as drawing at that size. Undo skips cells whose color has changed since the stroke.
 
-There are no protected zones or moderator roles. Anyone who can sign in can draw anywhere. Each account gets its own balance. Dense areas take more bandwidth because a snapshot includes all painted layers in the nearby 64 × 64 base-cell chunks.
+Each account gets its own balance. Dense areas take more bandwidth because a snapshot includes all painted layers in the nearby 64 × 64 base-cell chunks.
+
+## Administration
+
+Sign in with the intended admin account. Copy the full `artist.id` from `/api/me`, including the `social:` or `local:` prefix. Set `ADMIN_ARTIST_IDS` in the server environment to a comma-separated list of those IDs and restart. Leave it empty to disable admin access. Display names can change and never grant privileges.
+
+Open the shield or press **A**. The dashboard counts connected tabs, all stored artist profiles, current paint, open reports and edits over the previous 24 hours. The chart uses UTC days. Edit counts include erasures and undo, exclude unchanged pixels and moderator rollbacks, and start when history is installed.
+
+- **Reports** lets admins inspect a reported tile and edit, then resolve or reopen the case. Report notes and reporter identities are visible to admins.
+- **Artists** supports display-name search. Restricting an artist prevents drawing, cursor sharing, renaming and reporting until restored. Admins cannot be restricted.
+- **Edits** lists changes in batches per 32 × 32 tile per layer. Rollback restores the previous color, owner and paint time of cells whose latest revision still matches. It skips newer changes and never adjusts balances. A rollback is final.
+- **Protection** blocks non-admin paint and erasure in the selected tile and all finer layers inside it. Changes to coarser layers remain possible. A stroke crossing a protected boundary is rejected as a whole.
+- **Audit log** records the moderator, target, time and required reason for each action.
+
+The public history and galleries show display names. After a rollback the public replay for that tile starts at the restored state. Admins can still inspect the previous frames. The database keeps the full history, reports and audit entries. Monitor disk usage as these grow.
 
 ## Backups
 

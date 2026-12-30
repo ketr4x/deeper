@@ -1,17 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
   MAX_BOOKMARKS,
+  areaKey,
   type Area,
   type Bookmark,
   type Coordinate,
   type Discovery,
 } from '@deeper/shared';
 
-// Center a 32 × 32 tile on the origin so the well isn't split across four previews.
-// Coordinates stay integral even when two drawings are a layer-1000 pixel apart.
-const tile = (n: Coordinate) => (BigInt(n) + 16n) >> 5n;
-export const areaKey = (x: Coordinate, y: Coordinate, z: number) =>
-  z + '/' + tile(x) + '/' + tile(y);
 const coordinate = (n: Coordinate) => (typeof n === 'string' ? n.slice(1) : n);
 
 export function openPlaces(db: DatabaseSync) {

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createApp } from './apps/server/dist/app.js';
 
-let app = await createApp(':memory:');
+const admins = [];
+let app = await createApp(':memory:', 6000, { admins });
 const url = await app.listen({ host: '127.0.0.1', port: 0 });
 const browser = await chromium.launch();
 const errors = [];
@@ -99,9 +100,7 @@ async function socialSignIn() {
       await button(page, 'Paint supply').waitFor();
       assert.equal(page.url(), spot);
       assert.equal(await button(page, 'Blue').getAttribute('aria-pressed'), 'true');
-      const edits = await stroke(page, () =>
-        page.mouse.click(provider === 'Discord' ? 640 : 656, 360),
-      );
+      const edits = await stroke(page, () => page.mouse.click(provider === 'Discord' ? 640 : 656, 360));
       assert.equal(edits[0].color, '#3682ff');
       await page.reload();
       await button(page, 'Artist profile').click();
@@ -326,6 +325,56 @@ try {
   await b.getByText('2 online').waitFor();
   await b.getByTitle('0.25 credits per pixel').waitFor();
   assert.equal(await reload.count(), 0);
+  // The trusted server configuration identifies admins by permanent artist ID.
+  admins.push(before.artist.id);
+  await a.reload();
+  await button(a, 'Admin panel').waitFor();
+  assert.equal(await button(b, 'Admin panel').count(), 0);
+  await button(b, 'Community').click();
+  await button(b, 'Visit challenge').click();
+  await button(b, 'Blue').click();
+  await b.getByTitle('0.0625 credits per pixel').waitFor();
+  await stroke(b, () => b.mouse.click(x + 2, y + 2));
+  await b.mouse.move(20, 20);
+  await button(b, 'Community').click();
+  await b.getByText(/1 of your pixels/).waitFor();
+  await button(b, 'Artists').click();
+  await b.locator('.gallery button').first().waitFor();
+  await button(b, 'History').click();
+  await button(b, 'Play history').click();
+  await button(b, 'Pause history').waitFor();
+  await button(b, 'Play history').waitFor();
+  await button(b, 'Report artwork').click();
+  await b.getByPlaceholder('What happened?').fill('Review this test pixel');
+  await button(b, 'Send report').click();
+  await b.getByText('Report sent for review.').waitFor();
+  await button(b, 'Close').click();
+  await button(a, 'Admin panel').click();
+  await a.getByText('Connected tabs').waitFor();
+  await button(a, 'Reports').click();
+  await a.getByText('Review this test pixel').waitFor();
+  await button(a, 'Review').click();
+  await a.getByRole('button', { name: /Roll back edit #/ }).click();
+  await a.getByLabel('Reason for the audit log').fill('Restore the challenge');
+  await button(a, 'Confirm roll back').click();
+  await a.getByText(/pixels restored/).waitFor();
+  await b.waitForFunction(
+    ([x, y]) => {
+      const pixel = document.querySelector('.board').getContext('2d').getImageData(x, y, 1, 1).data;
+      return pixel[0] !== 54 || pixel[1] !== 130 || pixel[2] !== 255;
+    },
+    [x + 2, y + 2],
+  );
+  await button(a, 'Reports').click();
+  await button(a, 'Resolve').click();
+  await a.getByLabel('Reason for the audit log').fill('Reviewed');
+  await button(a, 'Confirm resolve').click();
+  await a.getByText(/Resolved ·/).waitFor();
+  await a.setViewportSize({ width: 320, height: 740 });
+  await button(a, 'Audit log').click();
+  await a.getByText('Restore the challenge').waitFor();
+  assert.ok(await a.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await button(a, 'Close').click();
   await a.close();
   await b.close();
   const mobile = await browser.newPage({
@@ -397,7 +446,7 @@ try {
   await socialSignIn();
   assert.deepEqual(errors, []);
   console.log(
-    'Passed discovery, guest and artist bookmarks, hub travel, registration, Google and Discord fixtures, per-artist limits, sign-out, desktop collaboration, scale layering, history, picker, eraser, drag, sharing, profile, layer 1000, reload, tap and pinch.',
+    'Passed weekly challenge, profile, history, reports, admin rollback and audit, discovery, guest and artist bookmarks, hub travel, registration, Google and Discord fixtures, per-artist limits, sign-out, desktop collaboration, scale layering, history, picker, eraser, drag, sharing, profile, layer 1000, reload, tap and pinch.',
   );
 } finally {
   await browser.close();

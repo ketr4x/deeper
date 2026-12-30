@@ -9,6 +9,9 @@ if (existsSync(envPath)) loadEnvFile(envPath);
 const auth = authOptions(process.env);
 const app = await createApp(undefined, undefined, {
   ...auth,
+  admins: process.env.ADMIN_ARTIST_IDS?.split(',')
+    .map((id) => id.trim())
+    .filter(Boolean),
   capacity: Number(process.env.PAINT_CAPACITY || 100),
   refillMs: Number(process.env.PAINT_REFILL_SECONDS || 30) * 1000,
 });
@@ -26,4 +29,6 @@ for (const provider of configured) {
   console.log(provider + ' OAuth callback:', callback.href);
 }
 if (!configured.length)
-  console.log('Google and Discord sign-in are off. Set client IDs and secrets in .env (see HOSTING.md).');
+  console.log(
+    'Google and Discord sign-in are off. Set client IDs and secrets in .env (see HOSTING.md).',
+  );

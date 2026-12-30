@@ -1,13 +1,12 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
-import { areaKey, openPlaces } from './places.js';
+import { openCommunity, wireCoord } from './community.js';
+import { openPlaces } from './places.js';
 import {
-  chunkOf,
   creditUnits,
   credits,
   refillTicks,
   type Credits,
-  type Coordinate,
   strokeUnits,
   UNITS_PER_CREDIT,
   type Artist,
@@ -26,12 +25,13 @@ export class OutOfPaint extends Error {
   }
 }
 
-// INTEGER affinity would round long decimal coordinates to REAL. A text
-// prefix keeps deep keys exact, without rewriting existing integer rows.
-const dbCoord = (n: Coordinate) => (typeof n === 'number' ? n : '@' + n);
-const wireCoord = (n: Coordinate) => (typeof n === 'number' ? n : n.slice(1));
-
-export function openBoard(file: string, capacity = 100, refillMs = 30000, clock = Date.now) {
+export function openBoard(
+  file: string,
+  capacity = 100,
+  refillMs = 30000,
+  clock = Date.now,
+  admins: readonly string[] = [],
+) {
   if (
     !Number.isSafeInteger(capacity) ||
     capacity < 1 ||
@@ -76,11 +76,7 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
     }
   }
   const places = openPlaces(db);
-  const select = db.prepare('SELECT color FROM pixels WHERE z=? AND x=? AND y=?');
-  const paint = db.prepare(
-    'INSERT OR REPLACE INTO pixels(x,y,z,cx,cy,color,area,painter,paintedAt) VALUES(?,?,?,?,?,?,?,?,?)',
-  );
-  const clear = db.prepare('DELETE FROM pixels WHERE z=? AND x=? AND y=?');
+  const community = openCommunity(db, clock, admins);
   const read = db.prepare(
     'SELECT x,y,z,color FROM pixels WHERE cx BETWEEN ? AND ? AND cy BETWEEN ? AND ?',
   );
@@ -119,6 +115,7 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
   }
   return {
     close: () => db.close(),
+    community,
     bookmarks: places.bookmarks,
     changeBookmark: places.changeBookmark,
     discover: () => places.discover(clock()),
@@ -140,11 +137,16 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
         reverse: Edit[] = [];
       db.exec('BEGIN IMMEDIATE');
       try {
+        community.guard(id, edits);
         const { debt, fraction, now } = profile(id);
+        const changes = [];
         for (const { x, y, z, color, expected } of edits) {
-          const prior = (select.get(z, dbCoord(x), dbCoord(y))?.color ?? null) as string | null;
+          const edit = { x, y, z, color };
+          const before = community.prior(edit);
+          const prior = before.color;
           if (prior === color || (expected !== undefined && prior !== expected)) continue;
-          pixels.push({ x, y, z, color });
+          pixels.push(edit);
+          changes.push({ edit, prior: before, owner: id, time: now });
           reverse.push({ x, y, z, color: prior, expected: color });
         }
         const cost = strokeUnits(pixels);
@@ -154,21 +156,7 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
         const ticks = refillTicks(cost - fraction);
         const next = debt + ticks * refillMs;
         const remainder = left % UNITS_PER_CREDIT;
-        for (const { x, y, z, color } of pixels) {
-          if (color === null) clear.run(z, dbCoord(x), dbCoord(y));
-          else
-            paint.run(
-              dbCoord(x),
-              dbCoord(y),
-              z,
-              chunkOf(x, z),
-              chunkOf(y, z),
-              color,
-              areaKey(x, y, z),
-              id,
-              now,
-            );
-        }
+        community.write(id, now, changes);
         if (pixels.length) spend.run(now + next, String(credits(remainder)), id);
         db.exec('COMMIT');
         return { pixels, reverse, paint: balance(next, remainder) };

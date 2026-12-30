@@ -30,6 +30,13 @@ Try opening a second tab at a different zoom level. Paint a big square in one ta
 - Press **K** or tap the bookmark icon to save, rename or remove a spot. You can save up to 100 exact views. Artist bookmarks sync across devices. Guest bookmarks stay in the current browser and are separate from your artist account.
 - **Share** copies a link to the center of your view at the same zoom level.
 
+## Community
+
+- Press **C** for the weekly challenge. Visit the yellow square and paint on layer 2. The group goal is 256 distinct pixels. Only pixels that are still there count. A new theme and location arrive every Monday at 00:00 UTC.
+- Open **Artists** to look up a display name, or select a contributor from the weekly standings or timeline. Profiles show current artwork, the deepest occupied layer and recorded edit counts. Open your own gallery from your account.
+- Press **T** to watch the latest 120 edits to the 32 × 32 tile at the center of the screen on your current zoom layer. Scrub to a specific edit to report it. Sign-in is required to send a report. Paint that predates history appears in the starting frame.
+- Admins can press **A** to view stats, review reports, roll back edits, restrict accounts and protect areas. See [admin setup](HOSTING.md#administration).
+
 ## How it works
 
 The map starts as a 4,096 × 4,096 grid. Each layer splits every cell into four. The browser draws the [islands](apps/web/src/hubs.ts) first, then paints the occupied cells from coarsest to finest. The [camera](apps/web/src/geometry.ts) uses integer coordinates so two adjacent pixels stay distinct even at layer 1,000.

@@ -4,18 +4,13 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { creditUnits, pixelUnits, pixelPrice } from '@deeper/shared';
+import { areaCell, creditUnits, pixelUnits, pixelPrice } from '@deeper/shared';
 import { createApp } from './app.js';
 import { authOptions } from './auth.js';
 import { openBoard, OutOfPaint } from './board.js';
 
 type App = Awaited<ReturnType<typeof createApp>>;
-async function signUp(
-  app: App,
-  email = 'one@example.com',
-  login = false,
-  remoteAddress = '127.0.0.1',
-) {
+async function signUp(app: App, email = 'one@example.com', login = false, remoteAddress = '127.0.0.1') {
   const res = await app.inject({
     method: 'POST',
     remoteAddress,
@@ -252,10 +247,7 @@ test('social sign-in uses the configured callback host before setting state cook
   assert.equal(params.get('code_challenge_method'), 'S256');
   assert.ok(!google.body.includes(env.GOOGLE_CLIENT_SECRET));
   const expired = await app.inject('/api/auth/callback/google?code=unused&state=expired');
-  assert.equal(
-    expired.headers.location,
-    'http://localhost:3001/?login=failed&error=state_mismatch',
-  );
+  assert.equal(expired.headers.location, 'http://localhost:3001/?login=failed&error=state_mismatch');
   assert.ok(!expired.cookies.some((c) => c.name.includes('session_token')));
 });
 
@@ -336,7 +328,12 @@ test('production disables local accounts and only offers configured OAuth provid
         const me = await app.inject({ url: '/api/me', headers });
         assert.ok(me.json().artist);
         assert.ok(!me.body.toLowerCase().includes('private'));
-        const result = await app.inject({ url: '/api/pixels', method: 'POST', headers, payload: [red] });
+        const result = await app.inject({
+          url: '/api/pixels',
+          method: 'POST',
+          headers,
+          payload: [red],
+        });
         assert.equal(result.json().paint.remaining, 99);
       } finally {
         globalThis.fetch = native;
@@ -510,4 +507,128 @@ test('bookmarks are private, validate views and follow the signed-in artist', as
   const second = await signUp(app, 'map-a@example.test', true);
   assert.equal((await app.inject({ url, headers: second })).json()[0].name, 'Renamed');
   assert.deepEqual((await save(null)).json(), []);
+});
+
+test('rollback preserves subsequent work even when repainted to the same color', () => {
+  let now = 100;
+  const board = openBoard(':memory:', 100, 30000, () => now, ['mod']);
+  const c = board.community;
+  try {
+    board.artist('mod');
+    const other = { ...red, x: 1 };
+    board.commit('alice', [red, other]);
+    now++;
+    board.commit('bob', [blue, { ...other, color: blue.color }]);
+    board.commit('alice', [red]);
+    board.commit('alice', [blue]);
+    const area = '0/0/0';
+    const frames = c.timeline(area).revisions;
+    assert.equal(frames.length, 4);
+    assert.deepEqual(frames[1]!.changes[0]!.slice(1), [red.color, blue.color]);
+    const edits = c.moderate('mod', 'rollback', String(frames[1]!.id), 'undo vandalism');
+    assert.deepEqual(edits, [other]);
+    assert.deepEqual(
+      board.snapshot(region).sort((a, b) => Number(a.x) - Number(b.x)),
+      [blue, other],
+    );
+    assert.equal(c.profile(board.artist('alice').name)?.pixels, 2);
+    assert.equal(c.profile(board.artist('bob').name)?.pixels, 0);
+    assert.equal(c.timeline(area, true).revisions.at(-1)?.rollback, frames[1]!.id);
+    assert.deepEqual(c.timeline(area).revisions, []);
+    assert.throws(() => c.moderate('mod', 'rollback', String(frames[1]!.id), 'again'));
+    board.commit('bob', [{ ...blue, color: null }]);
+    const erase = c.timeline(area).revisions.at(-1)!;
+    assert.deepEqual(c.moderate('mod', 'rollback', String(erase.id), 'restore erasure'), [blue]);
+    assert.equal(c.dashboard(0, '', 0).audit.length, 2);
+  } finally {
+    board.close();
+  }
+});
+
+test('challenge counts current contributions and rotates at Monday UTC', () => {
+  let now = Date.parse('2026-12-27T23:59:59Z');
+  const board = openBoard(':memory:', 100, 30000, () => now);
+  try {
+    const current = board.community.challenge(null);
+    const cell = areaCell(current.area);
+    board.commit('alice', [{ ...cell, color: red.color }]);
+    board.commit('bob', [{ ...cell, color: blue.color }]);
+    assert.equal(board.community.challenge('alice').mine, 0);
+    assert.equal(board.community.challenge('bob').mine, 1);
+    assert.equal(board.community.challenge(null).contributors, 1);
+    assert.equal(current.ends, now + 1000);
+    now += 1000;
+    assert.notEqual(board.community.challenge(null).area, current.area);
+    assert.equal(board.community.challenge(null).picture.length, 0);
+  } finally {
+    board.close();
+  }
+});
+
+test('moderation gates, reports, audit, area locks and restrictions are enforced server-side', async (t) => {
+  const admins: string[] = [];
+  const app = await createApp(':memory:', 100, { admins });
+  t.after(() => app.close());
+  const a = await signUp(app, 'mod@example.test', false, '::1');
+  const b = await signUp(app, 'participant@example.test', false, '::1');
+  const me = async (headers: typeof a) => (await app.inject({ url: '/api/me', headers })).json().artist;
+  const admin = (await me(a)).id;
+  const player = (await me(b)).id;
+  admins.push(admin);
+  const post = (path: string, body: object, headers: Record<string, string> = b) =>
+    app.inject({ method: 'POST', url: '/api/' + path, headers, payload: body });
+  const moderate = (action: string, target: string) =>
+    post('admin', { action, target, reason: 'reviewed' }, { ...a, 'x-deeper-artist': admin });
+  const dashboard = async () => (await app.inject({ url: '/api/admin', headers: a })).json();
+  assert.equal((await me(a)).admin, true);
+  assert.equal((await me(b)).admin, false);
+  assert.equal((await app.inject('/api/admin')).statusCode, 403);
+  assert.equal((await app.inject({ url: '/api/admin', headers: b })).statusCode, 403);
+  assert.equal(
+    (
+      await post(
+        'admin',
+        { action: 'restrict', target: admin, reason: 'test' },
+        { ...b, 'x-deeper-artist': admin },
+      )
+    ).statusCode,
+    403,
+  );
+  assert.equal((await moderate('restrict', admin)).statusCode, 409);
+  assert.equal((await moderate('lock', '999999/0/0')).statusCode, 409);
+  assert.equal((await post('pixels', [red])).statusCode, 200);
+  const history = await app.inject('/api/history?area=0/0/0');
+  assert.equal(history.json().revisions.length, 1);
+  assert.ok(!history.body.includes(player));
+  const report = {
+    area: '0/0/0',
+    revision: history.json().revisions[0].id,
+    reason: 'offensive artwork',
+  };
+  assert.equal((await post('reports', report)).statusCode, 200);
+  assert.equal((await post('reports', report)).statusCode, 409);
+  assert.equal((await dashboard()).open, 1);
+  assert.equal((await moderate('resolve', '1')).statusCode, 200);
+  assert.equal((await dashboard()).open, 0);
+  assert.equal((await moderate('reopen', '1')).statusCode, 200);
+  assert.equal((await moderate('lock', '0/0/0')).statusCode, 200);
+  assert.equal(
+    (
+      await post('pixels', [
+        { ...blue, x: 50 },
+        { ...blue, z: 1000 },
+      ])
+    ).statusCode,
+    403,
+  );
+  assert.equal((await dashboard()).pixels, 1);
+  assert.equal((await moderate('unlock', '0/0/0')).statusCode, 200);
+  assert.equal((await moderate('restrict', player)).statusCode, 200);
+  assert.equal((await post('pixels', [blue])).statusCode, 403);
+  assert.equal((await post('profile', { name: 'new' })).statusCode, 403);
+  assert.equal((await moderate('restore', player)).statusCode, 200);
+  assert.equal((await moderate('rollback', String(report.revision))).json().changed, 1);
+  assert.equal((await dashboard()).pixels, 0);
+  assert.equal((await dashboard()).audit.length, 7);
+  assert.equal((await post('pixels', [blue])).statusCode, 200);
 });

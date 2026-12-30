@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Trophy,
+  History,
+  ShieldCheck,
   Check,
   ChevronDown,
   Bookmark,
@@ -25,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  areaAt,
   MAX_DEPTH,
   creditLabel,
   pixelPrice,
@@ -38,6 +42,7 @@ import { depth, MAX_ZOOM } from './geometry';
 import { Engine, type Tool } from './engine';
 import { face, stamp } from './art';
 import { DiscoveryMap } from './Discovery';
+import { Community, type Section } from './Community';
 import { Bookmarks } from './Bookmarks';
 import type { Status } from './session';
 
@@ -69,7 +74,7 @@ const shortCoord = (value: string | number) => {
   const digits = String(value);
   return digits.length <= 11 ? digits : digits.slice(0, 3) + '…' + digits.slice(-6);
 };
-type Dialog = 'bookmarks' | 'discovery' | 'depth' | 'help' | 'profile' | 'share' | null;
+type Dialog = Section | 'bookmarks' | 'discovery' | 'depth' | 'help' | 'profile' | 'share' | null;
 const initialStatus: Status = {
   connected: false,
   updateAvailable: false,
@@ -181,6 +186,9 @@ export function App() {
         setSpace(true);
       }
       for (const [id, , key] of tools) if (k === key.toLowerCase()) setTool(id);
+      if (k === 'c') setModal('Weekly');
+      if (k === 't') setModal('History');
+      if (k === 'a' && board.session.artist?.admin) setModal('Admin');
       if (k === 'm') setModal('discovery');
       if (k === 'k') setModal('bookmarks');
       if (k === 'g') setGrid((v) => !v);
@@ -206,7 +214,12 @@ export function App() {
     };
   }, [modal]);
 
-  function visit(view: View) {
+  function visit(view: View, challenge?: string) {
+    if (engine.current) engine.current.challenge = challenge;
+    if (challenge) {
+      setTool('pencil');
+      notice('Paint inside the yellow border on layer 2.');
+    }
     engine.current?.goTo(view);
     setLocked(null);
     setModal(null);
@@ -297,6 +310,27 @@ export function App() {
             </button>
           ))}
         </div>
+        <div className="panel tools community-tools">
+          <button
+            aria-label="Community"
+            title="Weekly challenge and artists (C)"
+            onClick={() => setModal('Weekly')}
+          >
+            <Trophy />
+          </button>
+          <button
+            aria-label="Artwork history"
+            title="Artwork history and reports (T)"
+            onClick={() => setModal('History')}
+          >
+            <History />
+          </button>
+          {artist?.admin && (
+            <button aria-label="Admin panel" title="Admin panel (A)" onClick={() => setModal('Admin')}>
+              <ShieldCheck />
+            </button>
+          )}
+        </div>
         <div className="panel tools history">
           <button
             aria-label="Undo"
@@ -351,11 +385,7 @@ export function App() {
           >
             <MapIcon />
           </button>
-          <button
-            title="Bookmarks (K)"
-            aria-label="Bookmarks"
-            onClick={() => setModal('bookmarks')}
-          >
+          <button title="Bookmarks (K)" aria-label="Bookmarks" onClick={() => setModal('bookmarks')}>
             <Bookmark />
           </button>
           <button
@@ -472,6 +502,17 @@ export function App() {
           <button className="close" aria-label="Close" onClick={() => setModal(null)}>
             <X />
           </button>
+          {(modal === 'Weekly' || modal === 'Artists' || modal === 'History' || modal === 'Admin') &&
+            engine.current && (
+              <Community
+                key={artist?.id ?? 'guest'}
+                section={modal}
+                artist={artist}
+                area={areaAt(engine.current.currentView())}
+                visit={visit}
+                login={() => setModal('profile')}
+              />
+            )}
           {modal === 'discovery' && engine.current && (
             <DiscoveryMap engine={engine.current} visit={visit} />
           )}
@@ -551,6 +592,12 @@ export function App() {
                   <kbd>G</kbd>Grid
                 </span>
                 <span>
+                  <kbd>C</kbd>Community
+                </span>
+                <span>
+                  <kbd>T</kbd>History &amp; reports
+                </span>
+                <span>
                   <kbd>M</kbd>Discovery map
                 </span>
                 <span>
@@ -572,6 +619,7 @@ export function App() {
               spot={engine.current.share()}
               color={color}
               initialError={signInError}
+              gallery={() => setModal('Artists')}
               close={(msg) => {
                 setModal(null);
                 if (msg) notice(msg);

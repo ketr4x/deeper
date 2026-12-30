@@ -7,6 +7,8 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import {
   CHUNK,
+  actions,
+  type Edit,
   creditUnits,
   refillTicks,
   validCell,
@@ -23,6 +25,7 @@ import {
   type Cursor,
 } from '@deeper/shared';
 import { registerAuth, type AuthOptions } from './auth.js';
+import { CommunityError, validArea } from './community.js';
 import { OutOfPaint, openBoard } from './board.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -30,12 +33,14 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 export async function createApp(
   file?: string,
   rate = Number(process.env.PIXELS_PER_MINUTE) || 6000,
-  options: AuthOptions & { capacity?: number; refillMs?: number } = {},
+  options: AuthOptions & { admins?: readonly string[]; capacity?: number; refillMs?: number } = {},
 ) {
   const dir = resolve(root, process.env.DATA_DIR || 'data');
   if (!file) mkdirSync(dir, { recursive: true });
   const path = file ?? resolve(dir, 'canvas.sqlite');
-  const board = openBoard(path, options.capacity, options.refillMs);
+  const admins = options.admins ?? [];
+  const board = openBoard(path, options.capacity, options.refillMs, Date.now, admins);
+  const community = board.community;
   const app = Fastify({
     bodyLimit: 65536,
     trustProxy: process.env.TRUST_PROXY === '1' ? (_ip, hop) => hop === 0 : false,
@@ -102,6 +107,97 @@ export async function createApp(
   app.get('/api/health', async () => ({ ok: true }));
   let discovery: ReturnType<typeof board.discover> | undefined;
   let refreshAt = 0;
+  function broadcast(pixels: Edit[]) {
+    if (!pixels.length) return;
+    discovery = undefined;
+    for (const [res, region] of clients) {
+      const edits = pixels.filter((p) => contains(region, p));
+      if (edits.length) send(res, 'paint', edits);
+    }
+  }
+  app.get<{ Querystring: { area?: string } }>('/api/history', async (req, reply) => {
+    if (!validArea(req.query.area)) return reply.code(400).send({ error: 'Invalid area.' });
+    if (!allow('history:' + req.ip, 1, 100))
+      return reply.code(429).send({ error: 'Please wait a minute.' });
+    reply.header('Cache-Control', 'private, no-store');
+    const id = await auth.identity(req);
+    return community.timeline(req.query.area, !!id && admins.includes(id));
+  });
+  app.get<{ Querystring: { name?: string } }>('/api/artist', async (req, reply) => {
+    if (!validName(req.query.name)) return reply.code(400).send({ error: 'Enter an artist name.' });
+    return community.profile(req.query.name) ?? reply.code(404).send({ error: 'Artist not found.' });
+  });
+  app.get('/api/challenge', async (req, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    return community.challenge(await auth.identity(req));
+  });
+  app.post('/api/reports', async (req, reply) => {
+    const id = await auth.identity(req);
+    if (!id) return reply.code(401).send({ error: 'Sign in to report artwork.' });
+    const { area, reason, revision } = (req.body ?? {}) as Record<string, unknown>;
+    if (
+      !validArea(area) ||
+      typeof reason !== 'string' ||
+      !reason.trim() ||
+      reason.length > 300 ||
+      (revision !== null && (typeof revision !== 'number' || !Number.isSafeInteger(revision)))
+    )
+      return reply.code(400).send({ error: 'Invalid report.' });
+    if (!allow('report:' + id, 1, 5))
+      return reply.code(429).send({ error: 'Please wait before reporting again.' });
+    try {
+      board.artist(id);
+      community.report(id, area, reason.trim(), revision);
+      return { success: true };
+    } catch (e) {
+      if (e instanceof CommunityError) return reply.code(409).send({ error: e.message });
+      throw e;
+    }
+  });
+  app.route({
+    method: ['GET', 'POST'],
+    url: '/api/admin',
+    async handler(req, reply) {
+      reply.header('Cache-Control', 'private, no-store');
+      const id = await auth.identity(req);
+      if (!id || !admins.includes(id)) return reply.code(403).send({ error: 'Admin access required.' });
+      if (req.method === 'GET') {
+        const { search = '', offset = '0', area } = req.query as Record<string, string>;
+        if (
+          typeof search !== 'string' ||
+          search.length > 40 ||
+          typeof offset !== 'string' ||
+          !/^\d{1,8}$/.test(offset) ||
+          (area !== undefined && !validArea(area))
+        )
+          return reply.code(400).send({ error: 'Invalid filters.' });
+        return community.dashboard(clients.size, search, Number(offset), area);
+      }
+      if (req.headers['x-deeper-artist'] !== id)
+        return reply.code(409).send({ error: 'Account changed. Reopen the panel.' });
+      const { action, target, reason } = (req.body ?? {}) as Record<string, unknown>;
+      const kind = actions.find((a) => a === action);
+      if (
+        !kind ||
+        typeof target !== 'string' ||
+        !target ||
+        target.length > 640 ||
+        typeof reason !== 'string' ||
+        !reason.trim() ||
+        reason.length > 240
+      )
+        return reply.code(400).send({ error: 'Choose an action and give a reason.' });
+      try {
+        board.artist(id);
+        const edits = community.moderate(id, kind, target, reason.trim());
+        broadcast(edits);
+        return { success: true, changed: edits.length };
+      } catch (e) {
+        if (e instanceof CommunityError) return reply.code(409).send({ error: e.message });
+        throw e;
+      }
+    },
+  });
   app.get('/api/discovery', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store');
     if (!discovery || Date.now() >= refreshAt) {
@@ -173,12 +269,15 @@ export async function createApp(
     return {
       providers: auth.enabled,
       local: auth.isLocal(request),
-      artist: id ? board.artist(id) : null,
+      artist: id
+        ? { ...board.artist(id), admin: admins.includes(id), restricted: community.restricted(id) }
+        : null,
     };
   });
   app.post('/api/profile', async (request, reply) => {
     const id = await auth.identity(request);
     if (!id) return reply.code(401).send({ error: 'Please sign in again.' });
+    if (community.restricted(id)) return reply.code(403).send({ error: 'This account is restricted.' });
     const { name } = (request.body ?? {}) as { name: unknown };
     if (!validName(name))
       return reply.code(400).send({ error: 'Use 1–18 letters, digits, underscores or hyphens.' });
@@ -208,6 +307,7 @@ export async function createApp(
     try {
       result = board.commit(id, batch);
     } catch (error) {
+      if (error instanceof CommunityError) return reply.code(403).send({ error: error.message });
       if (!(error instanceof OutOfPaint)) throw error;
       const { paint, cost } = error;
       const ticks = refillTicks(creditUnits(cost) - creditUnits(paint.remaining));
@@ -216,11 +316,7 @@ export async function createApp(
         reply.header('Retry-After', Math.ceil(waitMs / 1000));
       return reply.code(429).send({ error: 'Not enough paint for this stroke.', paint, cost });
     }
-    if (result.pixels.length) discovery = undefined;
-    for (const [res, region] of clients) {
-      const edits = result.pixels.filter((p) => contains(region, p));
-      if (edits.length) send(res, 'paint', edits);
-    }
+    broadcast(result.pixels);
     return { reverse: result.reverse, paint: result.paint };
   });
   app.post<{ Body: Cursor }>('/api/cursor', async (request, reply) => {
@@ -235,6 +331,7 @@ export async function createApp(
     if (!allow('cursor:' + request.ip, 1, 1600)) return reply.code(429).send();
     const id = await auth.identity(request);
     if (!id) return reply.code(401).send();
+    if (community.restricted(id)) return reply.code(403).send();
     const { name } = board.artist(id);
     for (const [res, r] of clients)
       if (contains(r, { x, y, z })) send(res, 'cursor', { x, y, z, token, name, color });

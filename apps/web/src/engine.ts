@@ -1,4 +1,5 @@
 import {
+  areaCell,
   creditLabel,
   pixelPrice,
   key,
@@ -60,6 +61,7 @@ export class Engine {
   private frame = 0;
   private listeners = new AbortController();
   space = false;
+  challenge?: string;
   constructor(
     private canvas: HTMLCanvasElement,
     public settings: Settings,
@@ -229,7 +231,11 @@ export class Engine {
       return;
     }
     this.mode =
-      this.space || e.button === 1 || e.button === 2 ? 'hand' : e.altKey ? 'picker' : this.settings.tool;
+      this.space || e.button === 1 || e.button === 2
+        ? 'hand'
+        : e.altKey
+          ? 'picker'
+          : this.settings.tool;
     if (this.mode === 'hand') {
       this.canvas.style.cursor = 'grabbing';
       return;
@@ -475,6 +481,18 @@ export class Engine {
       c.strokeStyle = 'rgba(20,52,84,' + (size < 7 ? 0.04 : 0.06) + ')';
       c.lineWidth = 1;
       c.stroke();
+    }
+    if (this.challenge) {
+      const start = areaCell(this.challenge, 0);
+      const rect = rectangle(corner(start), 32n * cellWidth(start.z), 6);
+      if (rect.width > 0 && rect.height > 0) {
+        c.strokeStyle = '#192136';
+        c.lineWidth = 5;
+        c.strokeRect(rect.x, rect.y, rect.width, rect.height);
+        c.strokeStyle = '#ffdb39';
+        c.lineWidth = 3;
+        c.strokeRect(rect.x, rect.y, rect.width, rect.height);
+      }
     }
     if (this.hover && !this.space && !this.mode && this.settings.tool !== 'hand') {
       const { x, y, width, height } = rectangle(corner(cell), cellWidth(z), 4);

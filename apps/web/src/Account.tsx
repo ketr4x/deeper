@@ -55,9 +55,20 @@ type Props = {
   spot: string;
   color: string;
   initialError: string;
+  gallery: () => void;
   close: (message?: string) => void;
 };
-export function AccountDialog({ account, paint, session, busy, spot, color, initialError, close }: Props) {
+export function AccountDialog({
+  account,
+  paint,
+  session,
+  busy,
+  spot,
+  color,
+  initialError,
+  gallery,
+  close,
+}: Props) {
   const [signup, setSignup] = useState(false);
   const [working, setWorking] = useState(false);
   const artist = account?.artist;
@@ -110,6 +121,12 @@ export function AccountDialog({ account, paint, session, busy, spot, color, init
         <p>Checking your account…</p>
       ) : artist && paint ? (
         <>
+          <button className="switch" onClick={gallery}>
+            View my artwork and stats
+          </button>
+          {artist.restricted && (
+            <p role="alert">Drawing and profile changes are restricted on this account.</p>
+          )}
           <div className="supply">
             <b>
               <Droplet fill="#41d8ff" size={20} />

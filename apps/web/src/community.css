@@ -1,0 +1,469 @@
+dialog:has(.community) {
+  width: min(540px, 95vw);
+}
+.community h3 {
+  font-size: 20px;
+  line-height: 1.15;
+  margin: 18px 0 10px;
+  font-weight: 1000;
+}
+.community .map-filters button {
+  gap: 5px;
+}
+.community .split,
+.community .transport,
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.community .split > * {
+  min-width: 0;
+}
+.community .split input,
+.community .transport input {
+  margin: 0;
+}
+.community .lookup {
+  margin: 14px 0;
+}
+.community .minor,
+.row-actions button {
+  border: 1.5px solid #c8d6e5;
+  background: #fff;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-weight: 900;
+  gap: 6px;
+  min-height: 36px;
+}
+.community .minor:hover,
+.row-actions button:hover,
+.community .leader:hover,
+.community .gallery button:hover {
+  background: #dff4ff;
+  border-color: #26395a;
+}
+.community .danger {
+  background: #a22642;
+  color: white;
+  border: 1px solid #a22642;
+}
+.community .danger:hover {
+  background: #831a35;
+}
+.community .artist-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: #2948a2;
+  font-weight: 1000;
+  overflow-wrap: anywhere;
+}
+.community .art-preview {
+  display: block;
+  image-rendering: pixelated;
+  background-color: #c5eafa;
+  background-image: conic-gradient(#e0f6ff 25%, transparent 0 50%, #e0f6ff 0 75%, transparent 0);
+  background-size: 12.5% 12.5%;
+  width: 100%;
+  border-radius: 10px;
+  border: var(--edge);
+}
+.mission {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  gap: 16px;
+  align-items: center;
+  border: var(--edge);
+  background: #192136;
+  color: white;
+  border-radius: 16px;
+  padding: 18px;
+  margin: 10px 0 18px;
+}
+.mission small {
+  color: var(--green);
+  font-size: 12px;
+  letter-spacing: 0.5px;
+}
+.mission .art-preview {
+  border-color: #fff;
+}
+.mission h3 {
+  font:
+    400 32px/0.95 'Jersey 10',
+    monospace;
+  margin: 7px 0;
+}
+.mission p {
+  font-size: 14px;
+  margin: 7px 0;
+}
+.weekly .progress {
+  height: 16px;
+  border: var(--edge);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #e8f4ff;
+  margin: 8px 0;
+}
+.progress div {
+  height: 100%;
+  background: var(--green);
+}
+.weekly .primary {
+  margin: 16px 0 6px;
+}
+.weekly .leader {
+  width: 100%;
+  padding: 12px;
+  border-top: 1px solid #dfe6ee;
+}
+.replay {
+  display: grid;
+  gap: 12px;
+}
+.replay .art-preview {
+  width: min(100%, 320px, 40vh);
+  margin: auto;
+}
+.replay input[type='range'] {
+  padding: 0;
+  accent-color: #395aca;
+  cursor: pointer;
+  min-width: 0;
+}
+.transport b {
+  white-space: nowrap;
+  font-size: 14px;
+}
+.community .stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.stat-grid > div,
+.stat-grid > button {
+  display: block;
+  border: 1px solid #d5deeb;
+  background: white;
+  border-radius: 13px;
+  font-size: 13px;
+  color: #526077;
+  text-align: left;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.stat-grid b {
+  display: block;
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 1000;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.stat-grid > button {
+  background: #fff0d3;
+  border-color: #efcf90;
+  font-weight: 900;
+}
+.stat-grid > button:hover {
+  background: #ffe0a2;
+}
+.community .artist-name {
+  font:
+    400 34px 'Jersey 10',
+    monospace;
+  overflow-wrap: anywhere;
+}
+.community .gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.gallery button {
+  display: block;
+  background: #f3f7fc;
+  padding: 7px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.gallery small {
+  margin-top: 5px;
+}
+dialog:has(.admin) {
+  width: min(950px, 96vw);
+  max-height: 94dvh;
+  background: #f4f7fc;
+}
+dialog:has(.admin) article {
+  padding: 0;
+}
+dialog:has(.admin) .close {
+  right: 10px;
+  top: 11px;
+  width: 36px;
+  height: 36px;
+  z-index: 2;
+}
+.admin {
+  display: grid;
+  grid-template-columns: 192px minmax(0, 1fr);
+  height: min(740px, 92dvh);
+}
+.admin aside {
+  background: #192136;
+  color: white;
+  padding: 22px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.admin aside h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 38px;
+  padding: 0 6px;
+}
+.admin aside h2 svg {
+  color: var(--green);
+}
+.admin nav {
+  display: grid;
+  gap: 5px;
+}
+.admin aside button {
+  gap: 10px;
+  padding: 12px;
+  justify-content: flex-start;
+  font-size: 14px;
+  white-space: nowrap;
+  border-radius: 10px;
+  font-weight: 900;
+}
+.admin nav b {
+  margin-left: auto;
+  background: #ffe19b;
+  color: #192136;
+  border-radius: 5px;
+  padding: 0 5px;
+}
+.admin aside > button {
+  margin-top: auto;
+  color: #c9dcf9;
+}
+.admin aside button:hover {
+  background: #31415e;
+}
+.admin aside button[aria-pressed='true'] {
+  background: var(--green);
+  color: var(--ink);
+}
+.admin-body {
+  overflow: auto;
+  padding: 0 22px 26px;
+  overflow-wrap: anywhere;
+}
+.admin .admin-heading {
+  position: sticky;
+  top: 0;
+  background: #f4f7fc;
+  padding: 12px 35px 12px 0;
+  z-index: 1;
+  margin-bottom: 8px;
+}
+.admin-heading h3 {
+  font:
+    400 36px/1 'Jersey 10',
+    monospace;
+  margin: 0;
+}
+.admin .chart-card,
+.mod-row,
+.zone-card,
+.admin .confirm {
+  background: white;
+  border: 1px solid #d5deeb;
+  border-radius: 14px;
+  padding: 16px;
+  margin: 12px 0;
+}
+.chart-card h3 {
+  margin: 0;
+}
+.bars {
+  display: flex;
+  align-items: end;
+  gap: 7px;
+  margin-top: 22px;
+  font-size: 12px;
+}
+.bars div {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.bars i {
+  display: block;
+  background: #627bee;
+  border: 1px solid #334ca6;
+  border-radius: 6px 6px 0 0;
+  margin: 6px auto;
+  width: 75%;
+}
+.bars div:last-child i {
+  background: var(--green);
+  border-color: #497724;
+}
+.activity {
+  padding: 10px 0;
+  border-bottom: 1px solid #d5deeb;
+}
+.admin .feedback,
+.admin .zone-card {
+  background: #e2f4ff;
+  padding: 14px;
+  border-radius: 12px;
+}
+.admin p {
+  margin: 8px 0;
+  white-space: pre-wrap;
+}
+.admin .row-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  gap: 6px;
+}
+.admin .mod-row .row-actions {
+  margin-bottom: 0;
+}
+.admin .confirm h3 {
+  margin-top: 0;
+}
+.admin .confirm label {
+  display: block;
+  margin: 20px 0;
+}
+.admin .replay {
+  background: white;
+  border-radius: 12px;
+  padding: 12px;
+}
+@media (max-width: 740px) {
+  .admin {
+    display: flex;
+    flex-direction: column;
+  }
+  .admin aside {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .admin aside h2 {
+    font-size: 30px;
+  }
+  .admin aside > button {
+    margin: 0 30px 0 0;
+  }
+  .admin nav {
+    grid-row: 2;
+    grid-column: 1/-1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .admin aside button {
+    padding: 9px 3px;
+    font-size: 12px;
+    gap: 4px;
+    justify-content: center;
+  }
+  .admin-body {
+    padding: 0 12px 16px;
+  }
+  .admin .admin-heading {
+    padding: 10px 0;
+  }
+  dialog:has(.admin) .close {
+    color: white;
+  }
+  .admin-heading h3 {
+    font-size: 30px;
+  }
+  .community .stat-grid {
+    gap: 6px;
+  }
+  .stat-grid > div,
+  .stat-grid > button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .community .split {
+    flex-wrap: wrap;
+  }
+  .community .lookup {
+    flex-wrap: nowrap;
+  }
+  .bars {
+    gap: 2px;
+    font-size: 11px;
+  }
+}
+@media (max-width: 510px) {
+  .community .map-filters button svg {
+    display: none;
+  }
+  .community .gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mission {
+    gap: 10px;
+    padding: 10px;
+  }
+  .mission h3 {
+    font-size: 26px;
+  }
+  .mission p {
+    font-size: 13px;
+  }
+  .community .artist-link {
+    font-size: 14px;
+  }
+  dialog:has(.community:not(.admin)) article {
+    padding: 18px 14px;
+  }
+}
+@media (max-height: 650px) {
+  .left .tools button {
+    height: clamp(24px, 5vh, 32px);
+  }
+  .left .tools {
+    padding: 2px;
+    gap: 0;
+  }
+  .left.rail {
+    gap: 5px;
+  }
+  .left .community-tools {
+    flex-direction: row;
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 0;
+  }
+}
+
+@media (max-width: 410px) {
+  .admin nav svg {
+    display: none;
+  }
+  .admin nav b {
+    margin-left: 0;
+  }
+}

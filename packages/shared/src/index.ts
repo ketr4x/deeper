@@ -2,6 +2,7 @@ import { MAX_DEPTH, type Credits } from './paint.js';
 import { LIMIT } from './view.js';
 export * from './paint.js';
 export * from './view.js';
+export * from './community.js';
 export const CHUNK = 64;
 export const MAX_BATCH = 512;
 export type Point = { x: number; y: number };
@@ -25,7 +26,7 @@ export function validCell({ x, y, z }: Cell) {
 export type Ink = string | null;
 export type Edit = Cell & { color: Ink; expected?: Ink };
 export type Paint = { capacity: number; refillMs: number; remaining: Credits; nextInMs: number };
-export type Artist = { id: string; name: string; paint: Paint };
+export type Artist = { id: string; name: string; paint: Paint; admin?: boolean; restricted?: boolean };
 export const providers = ['google', 'discord'] as const;
 export type Provider = (typeof providers)[number];
 export type Account = { providers: Provider[]; local: boolean; artist: Artist | null };
