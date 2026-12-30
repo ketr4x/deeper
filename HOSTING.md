@@ -23,7 +23,14 @@ From the repository root, run `npm ci` and `npm run build`. Set `NODE_ENV=produc
 | [Google](https://console.cloud.google.com/auth/clients) | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://your.domain/api/auth/callback/google` |
 | [Discord](https://discord.com/developers/applications) | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | `https://your.domain/api/auth/callback/discord` |
 
-Replace `https://your.domain` with your `BETTER_AUTH_URL`. Register the matching callback with each provider and restart the server after changing credentials.
+For local development, copy [`.env.example`](.env.example) to `.env` in the repository root if it doesn't exist. Keep `BETTER_AUTH_URL=http://localhost:3001` and use these steps for either or both providers.
+
+1. In [Google Auth Platform](https://console.cloud.google.com/auth/clients), create a **Web application** client. Add `http://localhost:3001/api/auth/callback/google` under **Authorized redirect URIs**. If your app limits access to test users, include your Google account.
+2. In the [Discord Developer Portal](https://discord.com/developers/applications), open your application’s **OAuth2** settings. Add `http://localhost:3001/api/auth/callback/discord` under **Redirects** and save. Use the OAuth2 client secret. Keep the bot token separate.
+3. Fill in each configured pair in the root `.env`. Keep secrets out of the web app and version control. Restart the server and check the callback URLs printed at startup against the provider settings.
+4. Open [localhost:5173](http://localhost:5173) with `npm run dev`, or [localhost:3001](http://localhost:3001) with a built server. Choose **Sign in**. Each configured provider gets its own button. After consent, check that your paint meter appears and stays after a reload.
+
+For production, replace the local origin in each callback with your exact public HTTPS `BETTER_AUTH_URL`. Register those URLs with the providers and restart the server. If the buttons are missing, check `/api/me` for the list of providers the running server detected.
 
 Sign in with a verified email and use the same provider when you return. Accounts are never linked automatically by email. Sessions last seven days. The public cursor uses a separate display name.
 
@@ -45,6 +52,6 @@ There are no protected zones or moderator roles. Anyone who can sign in can draw
 
 Stop the service before copying the whole data directory or Docker volume. Keep the backup private. Restore it before starting the server again.
 
-- `canvas.sqlite` stores pixels, display names, and paint balances.
+- `canvas.sqlite` stores pixels, display names, paint balances and private artist bookmarks. Each new pixel records its last painter and time for discovery rankings. The discovery API returns counts and artwork without painter IDs. Older paint appears in Popular without an assigned artist or timestamp.
 - `canvas.sqlite.social.sqlite` and `canvas.sqlite.local.sqlite` hold account and session data for their respective modes.
 - `canvas.sqlite.key` holds the generated signing key. If you supply `BETTER_AUTH_SECRET` instead, keep a separate copy of that secret. Use a stable random value of at least 32 characters.

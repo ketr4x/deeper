@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
+import { areaKey, openPlaces } from './places.js';
 import {
   chunkOf,
   creditUnits,
@@ -74,8 +75,11 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
       throw error;
     }
   }
+  const places = openPlaces(db);
   const select = db.prepare('SELECT color FROM pixels WHERE z=? AND x=? AND y=?');
-  const paint = db.prepare('INSERT OR REPLACE INTO pixels(x,y,z,cx,cy,color) VALUES(?,?,?,?,?,?)');
+  const paint = db.prepare(
+    'INSERT OR REPLACE INTO pixels(x,y,z,cx,cy,color,area,painter,paintedAt) VALUES(?,?,?,?,?,?,?,?,?)',
+  );
   const clear = db.prepare('DELETE FROM pixels WHERE z=? AND x=? AND y=?');
   const read = db.prepare(
     'SELECT x,y,z,color FROM pixels WHERE cx BETWEEN ? AND ? AND cy BETWEEN ? AND ?',
@@ -115,6 +119,9 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
   }
   return {
     close: () => db.close(),
+    bookmarks: places.bookmarks,
+    changeBookmark: places.changeBookmark,
+    discover: () => places.discover(clock()),
     artist,
     rename(id: string, name: string) {
       profile(id);
@@ -149,7 +156,18 @@ export function openBoard(file: string, capacity = 100, refillMs = 30000, clock 
         const remainder = left % UNITS_PER_CREDIT;
         for (const { x, y, z, color } of pixels) {
           if (color === null) clear.run(z, dbCoord(x), dbCoord(y));
-          else paint.run(dbCoord(x), dbCoord(y), z, chunkOf(x, z), chunkOf(y, z), color);
+          else
+            paint.run(
+              dbCoord(x),
+              dbCoord(y),
+              z,
+              chunkOf(x, z),
+              chunkOf(y, z),
+              color,
+              areaKey(x, y, z),
+              id,
+              now,
+            );
         }
         if (pixels.length) spend.run(now + next, String(credits(remainder)), id);
         db.exec('COMMIT');

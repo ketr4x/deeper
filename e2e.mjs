@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createApp } from './apps/server/dist/app.js';
 
-const app = await createApp(':memory:');
+let app = await createApp(':memory:');
 const url = await app.listen({ host: '127.0.0.1', port: 0 });
 const browser = await chromium.launch();
 const errors = [];
@@ -38,6 +38,83 @@ async function colorAt(page, x, y, color) {
     [x, y, color],
   );
 }
+async function socialSignIn() {
+  // Reuse the ephemeral origin so every redirect and cookie goes through the browser.
+  await app.close();
+  const credentials = { clientId: 'fixture', clientSecret: 'fixture-secret' };
+  app = await createApp(':memory:', 100, {
+    origin: url,
+    production: true,
+    social: { google: credentials, discord: credentials },
+  });
+  await app.listen({ host: '127.0.0.1', port: Number(new URL(url).port) });
+  const page = await browser.newPage();
+  const native = globalThis.fetch;
+  let cancel = true;
+  try {
+    // Stub only the provider pages and their back-channel responses.
+    await page.route(/^https:\/\/(accounts\.google\.com|discord\.com)\//, (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const callback = new URL(params.get('redirect_uri'));
+      callback.searchParams.set('state', params.get('state'));
+      if (cancel) callback.searchParams.set('error', 'access_denied');
+      else callback.searchParams.set('code', 'fixture');
+      return route.fulfill({ status: 302, headers: { location: callback.href } });
+    });
+    globalThis.fetch = async (input) => {
+      const endpoint = decodeURIComponent(input instanceof Request ? input.url : String(input));
+      const token = { access_token: 'fixture', token_type: 'Bearer', expires_in: 3600 };
+      if (endpoint === 'https://oauth2.googleapis.com/token') {
+        const claims = {
+          sub: '1234',
+          name: 'Private',
+          email: 'google@example.test',
+          email_verified: true,
+        };
+        const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
+        return Response.json({ ...token, id_token: 'e30.' + payload + '.fixture' });
+      }
+      if (endpoint === 'https://discord.com/api/oauth2/token') return Response.json(token);
+      if (endpoint === 'https://discord.com/api/users/@me')
+        return Response.json({
+          id: '123456789012345',
+          username: 'Private',
+          email: 'discord@example.test',
+          verified: true,
+          avatar: null,
+          discriminator: '0',
+        });
+      throw new Error('Unexpected provider request');
+    };
+    const spot = url + '/?x=3&y=-2&zoom=8';
+    await open(page, spot);
+    await button(page, 'Blue').click();
+    await button(page, 'Sign in').click();
+    await button(page, 'Continue with Google').click();
+    await page.getByText(/Sign-in canceled/).waitFor();
+    assert.equal(page.url(), spot);
+    cancel = false;
+    for (const provider of ['Discord', 'Google']) {
+      await button(page, 'Continue with ' + provider).click();
+      await button(page, 'Paint supply').waitFor();
+      assert.equal(page.url(), spot);
+      assert.equal(await button(page, 'Blue').getAttribute('aria-pressed'), 'true');
+      const edits = await stroke(page, () =>
+        page.mouse.click(provider === 'Discord' ? 640 : 656, 360),
+      );
+      assert.equal(edits[0].color, '#3682ff');
+      await page.reload();
+      await button(page, 'Artist profile').click();
+      await button(page, 'Sign out').click();
+      await button(page, 'Sign in').waitFor();
+      await button(page, 'Blue').click();
+      await button(page, 'Sign in').click();
+    }
+  } finally {
+    globalThis.fetch = native;
+    await page.close();
+  }
+}
 try {
   const options = { viewport: { width: 1392, height: 888 } };
   const a = await browser.newPage(options);
@@ -51,7 +128,7 @@ try {
   await a.keyboard.press('m');
   await button(a, 'Visit The Tidekeeper').click();
   await colorAt(a, x + 4, y + 4, 0x191831);
-  await button(a, 'Island hubs').click();
+  await button(a, 'Discovery map').click();
   await button(a, 'Visit Midnight Arcade').click();
   await colorAt(a, x + 4, y + 4, 0xff56ab);
   await button(a, 'Share').click();
@@ -61,6 +138,13 @@ try {
   await button(a, 'Close').click();
   await button(a, 'Return to start').click();
   await colorAt(a, x + 4, y + 4, 0xfffee6);
+  await a.keyboard.press('k');
+  await a.getByLabel('Bookmark name').fill('Guest home');
+  await button(a, 'Save bookmark').click();
+  await button(a, 'Visit Guest home').waitFor();
+  await a.reload();
+  await button(a, 'Bookmarks').click();
+  await button(a, 'Visit Guest home').click();
   await a.mouse.click(x + 3, y + 3);
   await a.getByRole('heading', { name: 'Sign in to draw' }).waitFor();
   await register(a, 'first@example.test', false);
@@ -194,6 +278,35 @@ try {
   await colorAt(b, x + 4, y + 4, 0x3682ff);
   await colorAt(b, x + 12, y + 4, 0xff454b);
   await button(a, 'Close').click();
+  await button(a, 'Bookmarks').click();
+  await a.getByLabel('Bookmark name').fill('Tiny detail');
+  assert.equal(await button(a, 'Visit Guest home').count(), 0);
+  await button(a, 'Save bookmark').click();
+  await button(a, 'Rename Tiny detail').click();
+  await a.getByLabel('Bookmark name').fill('Blue pair');
+  await button(a, 'Update bookmark').click();
+  await button(a, 'Visit Blue pair').waitFor();
+  await button(a, 'Close').click();
+  await button(a, 'Return to start').click();
+  await button(a, 'Bookmarks').click();
+  await button(a, 'Visit Blue pair').click();
+  await button(a, 'Share').click();
+  assert.equal(await a.getByLabel('Map link').inputValue(), deepLink);
+  await button(a, 'Close').click();
+  await button(a, 'Bookmarks').click();
+  await button(a, 'Remove Blue pair').click();
+  await button(a, 'Remove').click();
+  await button(a, 'Visit Blue pair').waitFor({ state: 'detached' });
+  await button(a, 'Close').click();
+  await button(a, 'Return to start').click();
+  await button(a, 'Discovery map').click();
+  for (const tab of ['Active', 'Popular', 'Recent']) {
+    await button(a, tab).click();
+    await a.getByRole('button', { name: /^Map pin 1,/ }).waitFor();
+  }
+  await a.getByRole('button', { name: /^Map pin 1, .*Layer 1000$/ }).click();
+  await a.getByText('Layer 1000', { exact: true }).waitFor();
+  await colorAt(a, x, y, 0x3682ff);
   await stroke(a, () => button(a, 'Undo').click());
   await colorAt(b, x + 4, y + 4, 0xff454b);
   // Simulate an old tab reconnecting to a new server after a deploy.
@@ -222,10 +335,18 @@ try {
   });
   await open(mobile);
   await register(mobile, 'mobile@example.test');
-  await button(mobile, 'Island hubs').tap();
+  await button(mobile, 'Discovery map').tap();
   await button(mobile, 'Visit Midnight Arcade').tap();
   await colorAt(mobile, 197, 424, 0xff56ab);
-  await button(mobile, 'Island hubs').tap();
+  await button(mobile, 'Bookmarks').tap();
+  await mobile.getByLabel('Bookmark name').fill('Arcade');
+  await button(mobile, 'Save bookmark').tap();
+  await button(mobile, 'Visit Arcade').waitFor();
+  await mobile.reload();
+  await button(mobile, 'Bookmarks').tap();
+  await button(mobile, 'Visit Arcade').tap();
+  await colorAt(mobile, 197, 424, 0xff56ab);
+  await button(mobile, 'Discovery map').tap();
   await button(mobile, 'Visit The Deepwell').tap();
   // The earlier desktop stroke still covers the central pixel of the well.
   await colorAt(mobile, 197, 424, 0xff454b);
@@ -273,9 +394,10 @@ try {
   await mobile.reload();
   await button(mobile, 'Sign in').waitFor();
   await mobile.close();
+  await socialSignIn();
   assert.deepEqual(errors, []);
   console.log(
-    'Passed hub travel, registration, per-artist limits, sign-out, desktop collaboration, scale layering, history, picker, eraser, drag, sharing, profile, layer 1000, reload, tap and pinch.',
+    'Passed discovery, guest and artist bookmarks, hub travel, registration, Google and Discord fixtures, per-artist limits, sign-out, desktop collaboration, scale layering, history, picker, eraser, drag, sharing, profile, layer 1000, reload, tap and pinch.',
   );
 } finally {
   await browser.close();

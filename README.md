@@ -17,15 +17,17 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:5173](http://localhost:5173). You can look around immediately. To draw, choose **Sign in → New here? Create an account**. Local accounts work without any API keys.
+Open [localhost:5173](http://localhost:5173). You can look around immediately. To draw, choose **Sign in → New here? Create an account**. Local accounts work without any API keys. For **Continue with Google** or **Continue with Discord**, [configure OAuth](HOSTING.md#sign-in) and restart the server.
 
 Try opening a second tab at a different zoom level. Paint a big square in one tab and add a small detail inside it in the other. Repainting the square leaves the detail intact. Erase the detail and the new background shows through.
 
 ## Getting around
 
 - Scroll or pinch to zoom. Click the zoom number to jump to a layer between 0 and 1,000. Lock the brush size to zoom in without shrinking your brush.
-- Hold **Space** and drag to pan. Press **M** to visit the Deepwell, the Tidekeeper, or Midnight Arcade. **0** takes you home.
+- Hold **Space** and drag to pan. Press **M** for the discovery map. Choose an island or select a numbered pin to visit player art at its original layer. **0** takes you home.
 - **B** draws, **E** erases at the current layer, and **I** samples a color. **G** toggles the grid.
+- **Active** ranks areas by the number of pixels painted in the last 15 minutes. **Popular** ranks them by distinct artists, then pixel count. **Recent** shows the newest paint. Each list shows up to six 32 × 32 areas per map, with separate previews for different layers. Only paint still on the map counts.
+- Press **K** or tap the bookmark icon to save, rename or remove a spot. You can save up to 100 exact views. Artist bookmarks sync across devices. Guest bookmarks stay in the current browser and are separate from your artist account.
 - **Share** copies a link to the center of your view at the same zoom level.
 
 ## How it works

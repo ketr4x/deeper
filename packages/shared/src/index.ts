@@ -1,6 +1,7 @@
 import { MAX_DEPTH, type Credits } from './paint.js';
+import { LIMIT } from './view.js';
 export * from './paint.js';
-export const LIMIT = 2048;
+export * from './view.js';
 export const CHUNK = 64;
 export const MAX_BATCH = 512;
 export type Point = { x: number; y: number };

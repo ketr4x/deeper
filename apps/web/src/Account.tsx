@@ -4,6 +4,22 @@ import { formatCredits, type Account, type Paint, type Provider } from '@deeper/
 import { post, type Session } from './session';
 
 const labels = { google: 'Google', discord: 'Discord' };
+export function loginError(code: string | null) {
+  switch (code) {
+    case 'access_denied':
+      return 'Sign-in canceled. Choose a provider to try again.';
+    case 'account_not_linked':
+      return 'This email already has an account. Sign in with the provider you used first.';
+    case 'email_not_verified':
+    case 'email_not_found':
+      return 'Verify your email with your provider, then sign in again.';
+    case 'state_mismatch':
+    case 'state_not_found':
+      return 'Sign-in expired or cookies were blocked. Allow cookies and try again.';
+    default:
+      return 'Couldn’t sign in. Please try again.';
+  }
+}
 function time(ms: number) {
   const seconds = Math.ceil(ms / 1000);
   return seconds < 60 ? seconds + 's' : Math.floor(seconds / 60) + 'm ' + (seconds % 60) + 's';
@@ -37,13 +53,15 @@ type Props = {
   session: Session;
   busy: boolean;
   spot: string;
+  color: string;
+  initialError: string;
   close: (message?: string) => void;
 };
-export function AccountDialog({ account, paint, session, busy, spot, close }: Props) {
+export function AccountDialog({ account, paint, session, busy, spot, color, initialError, close }: Props) {
   const [signup, setSignup] = useState(false);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState('');
   const artist = account?.artist;
+  const [error, setError] = useState(artist ? '' : initialError);
 
   async function submit(action: string, body: unknown, success?: string) {
     if (working) return;
@@ -78,9 +96,11 @@ export function AccountDialog({ account, paint, session, busy, spot, close }: Pr
     }
   }
   function social(provider: Provider) {
-    const failure = new URL(spot);
-    failure.searchParams.set('login', 'failed');
-    void submit('auth/sign-in/social', { provider, callbackURL: spot, errorCallbackURL: failure.href });
+    const back = new URL(spot);
+    back.searchParams.set('ink', color);
+    const callbackURL = back.href;
+    back.searchParams.set('login', 'failed');
+    void submit('auth/sign-in/social', { provider, callbackURL, errorCallbackURL: back.href });
   }
 
   return (

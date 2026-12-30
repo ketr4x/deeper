@@ -16,6 +16,8 @@ import {
   contains,
   validEdit,
   validName,
+  validView,
+  MAX_BOOKMARKS,
   validColor,
   type Region,
   type Cursor,
@@ -98,6 +100,41 @@ export async function createApp(
   });
   app.addHook('onClose', async () => board.close());
   app.get('/api/health', async () => ({ ok: true }));
+  let discovery: ReturnType<typeof board.discover> | undefined;
+  let refreshAt = 0;
+  app.get('/api/discovery', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (!discovery || Date.now() >= refreshAt) {
+      discovery = board.discover();
+      refreshAt = Date.now() + 10_000;
+    }
+    return discovery;
+  });
+  app.route({
+    method: ['GET', 'POST'],
+    url: '/api/bookmarks',
+    async handler(request, reply) {
+      reply.header('Cache-Control', 'private, no-store');
+      const id = await auth.identity(request);
+      if (!id) return reply.code(401).send({ error: 'Please sign in again.' });
+      const expected = request.headers['x-deeper-artist'];
+      if ((request.method === 'POST' || expected) && expected !== id)
+        return reply.code(409).send({ error: 'Account changed. Reopen your bookmarks.' });
+      if (request.method === 'GET') return board.bookmarks(id);
+      if (!allow('bookmarks:' + request.ip, 1, 60))
+        return reply.code(429).send({ error: 'Please wait a minute and try again.' });
+      const { view, name } = (request.body ?? {}) as Record<string, unknown>;
+      if (
+        !validView(view) ||
+        (name !== null && (typeof name !== 'string' || !name.trim() || name.length > 40))
+      )
+        return reply.code(400).send({ error: 'Invalid bookmark.' });
+      return (
+        board.changeBookmark(id, view, name?.trim() ?? null) ??
+        reply.code(409).send({ error: 'You can save up to ' + MAX_BOOKMARKS + ' bookmarks.' })
+      );
+    },
+  });
   // A snapshot and its subsequent commits share one ordered connection. Reconnect
   // always starts from a fresh snapshot, including deletions while disconnected.
   app.get<{ Querystring: Record<string, string> }>('/api/events', (request, reply) => {
@@ -179,6 +216,7 @@ export async function createApp(
         reply.header('Retry-After', Math.ceil(waitMs / 1000));
       return reply.code(429).send({ error: 'Not enough paint for this stroke.', paint, cost });
     }
+    if (result.pixels.length) discovery = undefined;
     for (const [res, region] of clients) {
       const edits = result.pixels.filter((p) => contains(region, p));
       if (edits.length) send(res, 'paint', edits);

@@ -24,6 +24,7 @@ import {
   worldCell,
   cellWidth,
   viewParams,
+  type View,
   type World,
 } from './geometry';
 import { makeMap, SEA } from './art';
@@ -173,13 +174,17 @@ export class Engine {
     this.view.zoom = 2 ** clamp(z, 0, MAX_DEPTH);
     this.refresh();
   }
-  visit({ x, y }: Point) {
+  goTo(view: View) {
     this.cancel();
-    this.view = { x: fixed(x), y: fixed(y), zoom: 1 };
+    this.view = { ...view };
+    this.hover = undefined;
     this.refresh();
   }
+  currentView() {
+    return { ...this.view };
+  }
   home() {
-    this.visit({ x: 0, y: 0 });
+    this.goTo({ x: 0n, y: 0n, zoom: 1 });
   }
   previewHub(canvas: HTMLCanvasElement, { x, y }: Point) {
     const { islands } = this.map;
@@ -190,6 +195,20 @@ export class Engine {
         (canvas.width - islands.width) / 2 - x,
         (canvas.height - islands.height) / 2 - y,
       );
+  }
+  overview(canvas: HTMLCanvasElement, center: Point, scale: number) {
+    const ctx = canvas.getContext('2d')!;
+    const { islands, sea } = this.map;
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = ctx.createPattern(sea, 'repeat') ?? SEA;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(
+      islands,
+      canvas.width / 2 - (islands.width / 2 + center.x) * scale,
+      canvas.height / 2 - (islands.height / 2 + center.y) * scale,
+      islands.width * scale,
+      islands.height * scale,
+    );
   }
   share() {
     const url = new URL(location.href);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
-  ChevronRight,
+  Bookmark,
   Map as MapIcon,
   CircleHelp,
   Copy,
@@ -24,12 +24,21 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { MAX_DEPTH, creditLabel, pixelPrice, formatCredits, type Cell } from '@deeper/shared';
-import { AccountDialog, PaintMeter } from './Account';
+import {
+  MAX_DEPTH,
+  creditLabel,
+  pixelPrice,
+  formatCredits,
+  validColor,
+  type Cell,
+  type View,
+} from '@deeper/shared';
+import { AccountDialog, loginError, PaintMeter } from './Account';
 import { depth, MAX_ZOOM } from './geometry';
 import { Engine, type Tool } from './engine';
 import { face, stamp } from './art';
-import { hubs } from './hubs';
+import { DiscoveryMap } from './Discovery';
+import { Bookmarks } from './Bookmarks';
 import type { Status } from './session';
 
 const colors = [
@@ -60,7 +69,7 @@ const shortCoord = (value: string | number) => {
   const digits = String(value);
   return digits.length <= 11 ? digits : digits.slice(0, 3) + '…' + digits.slice(-6);
 };
-type Dialog = 'hubs' | 'depth' | 'help' | 'profile' | 'share' | null;
+type Dialog = 'bookmarks' | 'discovery' | 'depth' | 'help' | 'profile' | 'share' | null;
 const initialStatus: Status = {
   connected: false,
   updateAvailable: false,
@@ -82,7 +91,10 @@ export function App() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const engine = useRef<Engine | null>(null);
   const [tool, setTool] = useState<Tool>('pencil');
-  const [color, setColor] = useState<string>(colors[3][1]);
+  const [color, setColor] = useState<string>(() => {
+    const ink = new URLSearchParams(location.search).get('ink');
+    return validColor(ink) ? ink : colors[3][1];
+  });
   const [status, setStatus] = useState(initialStatus);
   const artist = status.account?.artist;
   const name = artist?.name ?? '';
@@ -91,6 +103,7 @@ export function App() {
   const [space, setSpace] = useState(false);
   const [pos, setPos] = useState<Cell & { zoom: number }>({ x: 0, y: 0, z: 0, zoom: 1 });
   const [modal, setModal] = useState<Dialog>(null);
+  const [signInError, setSignInError] = useState('');
   const [message, setMessage] = useState('');
   const [url, setUrl] = useState('');
   const [copied, setCopied] = useState(false);
@@ -121,13 +134,16 @@ export function App() {
     engine.current = board;
     const cleanup = window.setTimeout(() => {
       const here = new URL(location.href);
-      if (here.searchParams.has('login')) {
+      const login = here.searchParams.get('login');
+      if (login === 'failed' || login === 'retry') {
+        if (login === 'failed') setSignInError(loginError(here.searchParams.get('error')));
         here.searchParams.delete('login');
         here.searchParams.delete('error');
         here.searchParams.delete('error_description');
-        history.replaceState(null, '', here);
-        notice('Couldn’t sign in. Try the provider you originally used.');
+        setModal('profile');
       }
+      here.searchParams.delete('ink');
+      if (here.href !== location.href) history.replaceState(null, '', here);
     }, 0);
     return () => {
       clearTimeout(cleanup);
@@ -142,6 +158,7 @@ export function App() {
     board.draw();
   }, [tool, color, grid, space, locked]);
   useEffect(() => {
+    if (modal !== 'profile') setSignInError('');
     if (modal) dialog.current?.showModal();
     else dialog.current?.close();
     const down = (e: KeyboardEvent) => {
@@ -164,7 +181,8 @@ export function App() {
         setSpace(true);
       }
       for (const [id, , key] of tools) if (k === key.toLowerCase()) setTool(id);
-      if (k === 'm') setModal('hubs');
+      if (k === 'm') setModal('discovery');
+      if (k === 'k') setModal('bookmarks');
       if (k === 'g') setGrid((v) => !v);
       if (k === '+' || k === '=') board.step(1);
       if (k === '-') board.step(-1);
@@ -188,6 +206,11 @@ export function App() {
     };
   }, [modal]);
 
+  function visit(view: View) {
+    engine.current?.goTo(view);
+    setLocked(null);
+    setModal(null);
+  }
   async function copy() {
     try {
       await navigator.clipboard.writeText(url);
@@ -321,8 +344,19 @@ export function App() {
           </button>
         </div>
         <div className="panel tools">
-          <button title="Island hubs (M)" aria-label="Island hubs" onClick={() => setModal('hubs')}>
+          <button
+            title="Discovery map (M)"
+            aria-label="Discovery map"
+            onClick={() => setModal('discovery')}
+          >
             <MapIcon />
+          </button>
+          <button
+            title="Bookmarks (K)"
+            aria-label="Bookmarks"
+            onClick={() => setModal('bookmarks')}
+          >
+            <Bookmark />
           </button>
           <button
             title="Return to start (0)"
@@ -426,6 +460,7 @@ export function App() {
         )
       )}
       <dialog
+        className={modal === 'discovery' ? 'discovery' : undefined}
         ref={dialog}
         onCancel={() => setModal(null)}
         onClick={(e) => {
@@ -437,41 +472,21 @@ export function App() {
           <button className="close" aria-label="Close" onClick={() => setModal(null)}>
             <X />
           </button>
-          {modal === 'hubs' && (
-            <>
-              <h2 id="heading">Island hubs</h2>
-              <p>Pick an island to visit at 1× zoom.</p>
-              <div className="hub-list">
-                {hubs.map((hub) => (
-                  <button
-                    key={hub.name}
-                    aria-label={'Visit ' + hub.name}
-                    onClick={() => {
-                      engine.current?.visit(hub);
-                      setLocked(null);
-                      setModal(null);
-                    }}
-                  >
-                    <canvas
-                      width={84}
-                      height={62}
-                      aria-hidden="true"
-                      ref={(el) => {
-                        if (el) engine.current?.previewHub(el, hub);
-                      }}
-                    />
-                    <span>
-                      {hub.name}
-                      <small>
-                        {hub.x}, {hub.y}
-                      </small>
-                    </span>
-                    <ChevronRight size={19} />
-                  </button>
-                ))}
-              </div>
-            </>
+          {modal === 'discovery' && engine.current && (
+            <DiscoveryMap engine={engine.current} visit={visit} />
           )}
+          {modal === 'bookmarks' &&
+            engine.current &&
+            (status.account ? (
+              <Bookmarks
+                key={artist?.id ?? 'guest'}
+                artist={artist?.id}
+                here={engine.current.currentView()}
+                visit={visit}
+              />
+            ) : (
+              <h2 id="heading">Checking account…</h2>
+            ))}
           {modal === 'depth' && (
             <form
               onSubmit={(e) => {
@@ -536,7 +551,10 @@ export function App() {
                   <kbd>G</kbd>Grid
                 </span>
                 <span>
-                  <kbd>M</kbd>Island hubs
+                  <kbd>M</kbd>Discovery map
+                </span>
+                <span>
+                  <kbd>K</kbd>Bookmarks
                 </span>
                 <span>
                   <kbd>0</kbd>Recenter
@@ -552,6 +570,8 @@ export function App() {
               session={engine.current.session}
               busy={status.busy}
               spot={engine.current.share()}
+              color={color}
+              initialError={signInError}
               close={(msg) => {
                 setModal(null);
                 if (msg) notice(msg);

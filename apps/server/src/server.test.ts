@@ -6,12 +6,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { creditUnits, pixelUnits, pixelPrice } from '@deeper/shared';
 import { createApp } from './app.js';
+import { authOptions } from './auth.js';
 import { openBoard, OutOfPaint } from './board.js';
 
 type App = Awaited<ReturnType<typeof createApp>>;
-async function signUp(app: App, email = 'one@example.com', login = false) {
+async function signUp(
+  app: App,
+  email = 'one@example.com',
+  login = false,
+  remoteAddress = '127.0.0.1',
+) {
   const res = await app.inject({
     method: 'POST',
+    remoteAddress,
     url: login ? '/api/auth/sign-in/email' : '/api/auth/sign-up/email',
     headers: { origin: 'http://localhost:3001' },
     payload: { email, name: 'Private Name', password: 'only-for-tests-123' },
@@ -215,6 +222,43 @@ test('signed sessions share quota across devices, isolate artists and revoke on 
     },
   );
 });
+test('social sign-in uses the configured callback host before setting state cookies', async (t) => {
+  const env = { GOOGLE_CLIENT_ID: 'web-client', GOOGLE_CLIENT_SECRET: 'test-secret' };
+  assert.throws(() => authOptions({ GOOGLE_CLIENT_ID: 'web-client' }), /ID and secret/);
+  const app = await createApp(':memory:', 100, authOptions(env));
+  t.after(() => app.close());
+  assert.deepEqual((await app.inject('/api/me')).json(), {
+    providers: ['google'],
+    local: false,
+    artist: null,
+  });
+  const start = (origin: string, callbackURL = origin + '/?x=3&zoom=8') =>
+    app.inject({
+      method: 'POST',
+      url: '/api/auth/sign-in/social',
+      remoteAddress: '127.0.0.2',
+      headers: { origin },
+      payload: { provider: 'google', callbackURL },
+    });
+  const alias = 'http://127.0.0.1:5173';
+  const redirect = await start(alias);
+  assert.equal(redirect.json().url, 'http://localhost:5173/?x=3&zoom=8&login=retry');
+  assert.equal(redirect.cookies.length, 0);
+  assert.equal((await start(alias, 'https://other.example')).statusCode, 403);
+  const google = await start('http://localhost:5173');
+  const params = new URL(google.json().url).searchParams;
+  assert.equal(params.get('client_id'), env.GOOGLE_CLIENT_ID);
+  assert.equal(params.get('redirect_uri'), 'http://localhost:3001/api/auth/callback/google');
+  assert.equal(params.get('code_challenge_method'), 'S256');
+  assert.ok(!google.body.includes(env.GOOGLE_CLIENT_SECRET));
+  const expired = await app.inject('/api/auth/callback/google?code=unused&state=expired');
+  assert.equal(
+    expired.headers.location,
+    'http://localhost:3001/?login=failed&error=state_mismatch',
+  );
+  assert.ok(!expired.cookies.some((c) => c.name.includes('session_token')));
+});
+
 test('production disables local accounts and only offers configured OAuth providers', async (t) => {
   const social = Object.fromEntries(
     ['google', 'discord'].map((id) => [id, { clientId: 'test', clientSecret: 'test' }]),
@@ -237,10 +281,12 @@ test('production disables local accounts and only offers configured OAuth provid
     assert.ok(link.searchParams.get('state'));
     assert.ok(start.cookies.some((cookie) => cookie.secure && cookie.httpOnly));
     if (provider === 'discord') {
+      assert.equal(link.searchParams.get('prompt'), 'consent');
       // Exercise Better Auth's real state, callback, session and cookie path
       // against fixture responses instead of contacting the provider.
       const native = globalThis.fetch;
       try {
+        let verified = false;
         globalThis.fetch = async (input) => {
           const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
           if (url === 'https://discord.com/api/oauth2/token')
@@ -255,12 +301,30 @@ test('production disables local accounts and only offers configured OAuth provid
               id: '123456789012345',
               username: 'Private',
               email: 'private@example.test',
-              verified: true,
+              verified,
               avatar: null,
               discriminator: '0',
             });
           throw new Error('Unexpected request in provider test ' + url);
         };
+        const unverified = await app.inject({
+          method: 'POST',
+          url: '/api/auth/sign-in/social',
+          remoteAddress: '192.0.2.1',
+          headers: { origin },
+          payload: { provider, callbackURL: origin, errorCallbackURL: origin + '/?login=failed' },
+        });
+        const state = new URL(unverified.json().url).searchParams.get('state');
+        const denied = await app.inject({
+          url: '/api/auth/callback/discord?code=fixture&state=' + state,
+          headers: { cookie: unverified.cookies.map((c) => c.name + '=' + c.value).join('; ') },
+        });
+        assert.equal(
+          new URL(String(denied.headers.location)).searchParams.get('error'),
+          'email_not_verified',
+        );
+        assert.ok(!denied.cookies.some((c) => c.name.includes('session_token')));
+        verified = true;
         const callback = await app.inject({
           url: '/api/auth/callback/discord?code=fixture&state=' + link.searchParams.get('state'),
           headers: { cookie: start.cookies.map((c) => c.name + '=' + c.value).join('; ') },
@@ -360,4 +424,90 @@ test('legacy hundredths and adjacent layer 1000 cells survive restart exactly', 
     board.close();
     rmSync(dir, { recursive: true });
   }
+});
+
+test('discovery ranks real paint, expires activity and omits erased and unchanged cells', () => {
+  let now = 1000;
+  const board = openBoard(':memory:', 100, 30000, () => now);
+  try {
+    assert.deepEqual(board.discover(), { active: [], popular: [], recent: [] });
+    board.commit('alice', [red]);
+    board.commit('bob', [{ ...blue, x: 2 }]);
+    now += 1000;
+    board.commit(
+      'alice',
+      [80, 81, 82].map((x) => ({ ...red, x })),
+    );
+    now += 1000;
+    const deep = { ...blue, x: String(-(2031n << 1000n) + 1n), z: 1000 };
+    board.commit('alice', [deep]);
+    const map = board.discover();
+    assert.equal(map.active[0]?.active, 3);
+    assert.equal(map.popular[0]?.artists, 2);
+    assert.equal(map.popular[0]?.preview.length, 2);
+    assert.equal(map.recent[0]?.center.x, deep.x);
+    assert.equal(map.recent[0]?.center.z, 1000);
+    assert.ok(!JSON.stringify(map).includes('alice'));
+    now += 16 * 60_000;
+    board.commit('bob', [red]);
+    assert.deepEqual(board.discover().active, []);
+    board.commit('alice', [{ ...deep, color: null }]);
+    assert.equal(board.discover().recent.length, 2);
+    assert.equal(board.discover().popular[0]?.artists, 2);
+  } finally {
+    board.close();
+  }
+});
+
+test('legacy paint is discoverable without inventing timestamps or artists', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'deeper-legacy-'));
+  const file = join(dir, 'canvas.sqlite');
+  const db = new DatabaseSync(file);
+  db.exec(`CREATE TABLE pixels(x INTEGER,y INTEGER,z INTEGER,cx INTEGER,cy INTEGER,color TEXT,
+    PRIMARY KEY(z,x,y)) WITHOUT ROWID;
+    INSERT INTO pixels VALUES(-1,3,0,-1,0,'#ff0000');`);
+  db.close();
+  let board = openBoard(file);
+  try {
+    const map = board.discover();
+    assert.deepEqual(map.recent, []);
+    assert.deepEqual(map.active, []);
+    assert.equal(map.popular[0]?.artists, 0);
+    assert.equal(map.popular[0]?.center.x, '-1');
+    board.changeBookmark('alice', 'x=0&y=0&zoom=1', 'Home');
+    board.close();
+    board = openBoard(file);
+    assert.deepEqual(board.discover(), map);
+    assert.equal(board.bookmarks('alice')[0]?.name, 'Home');
+  } finally {
+    board.close();
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test('bookmarks are private, validate views and follow the signed-in artist', async (t) => {
+  const app = await createApp(':memory:');
+  t.after(() => app.close());
+  const url = '/api/bookmarks';
+  assert.equal((await app.inject(url)).statusCode, 401);
+  const a = await signUp(app, 'map-a@example.test', false, '::1');
+  const b = await signUp(app, 'map-b@example.test', false, '::1');
+  const id = (await app.inject({ url: '/api/me', headers: a })).json().artist.id;
+  const save = (name: string | null, view = 'x=0&y=0&zoom=1', headers = a) =>
+    app.inject({
+      method: 'POST',
+      url,
+      headers: { ...headers, 'x-deeper-artist': id },
+      payload: { name, view },
+    });
+  assert.equal((await save('  ')).statusCode, 400);
+  assert.equal((await save('Test', 'x=0&y=0&zoom=Infinity')).statusCode, 400);
+  assert.equal((await save('Test', 'https://other.example')).statusCode, 400);
+  assert.equal((await save('Home')).json().length, 1);
+  assert.equal((await save('Renamed')).json()[0].name, 'Renamed');
+  assert.equal((await save(null, undefined, b)).statusCode, 409);
+  assert.deepEqual((await app.inject({ url, headers: b })).json(), []);
+  const second = await signUp(app, 'map-a@example.test', true);
+  assert.equal((await app.inject({ url, headers: second })).json()[0].name, 'Renamed');
+  assert.deepEqual((await save(null)).json(), []);
 });

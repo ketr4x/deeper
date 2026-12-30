@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { betterAuth } from 'better-auth';
+import { APIError } from 'better-auth/api';
 import { getMigrations } from 'better-auth/db/migration';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -67,13 +68,21 @@ export async function registerAuth(app: FastifyInstance, file: string, options: 
     secret,
     database,
     trustedOrigins: trusted,
-    socialProviders: options.social ?? {},
+    socialProviders: {
+      ...options.social,
+      ...(options.social?.discord && { discord: { ...options.social.discord, prompt: 'consent' } }),
+    },
+    onAPIError: { errorURL: origin.origin + '/?login=failed' },
     emailAndPassword: { enabled: local, minPasswordLength: 12, maxPasswordLength: 128 },
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            if (!local && !user.emailVerified) return false;
+            if (!local && !user.emailVerified)
+              throw new APIError('FORBIDDEN', {
+                code: 'email_not_verified',
+                message: 'Verify your email first.',
+              });
           },
         },
       },
@@ -148,6 +157,20 @@ export async function registerAuth(app: FastifyInstance, file: string, options: 
         const { provider, callbackURL, errorCallbackURL } = (body ?? {}) as Record<string, string>;
         if (!enabled.includes(provider as Provider))
           return reply.code(400).send({ error: 'Invalid provider.' });
+        // A state cookie set on 127.0.0.1 won't follow a callback to localhost.
+        // Switch hosts before starting OAuth, keeping the dev server port and map view.
+        if (!options.production && loopback && req.headers.origin) {
+          const site = new URL(req.headers.origin);
+          if (site.hostname !== origin.hostname) {
+            site.hostname = origin.hostname;
+            const spot = typeof callbackURL === 'string' ? URL.parse(callbackURL) : null;
+            if (spot?.origin !== req.headers.origin)
+              return reply.code(403).send({ error: 'Invalid return URL.' });
+            site.search = spot.search;
+            site.searchParams.set('login', 'retry');
+            return reply.send({ url: site.href });
+          }
+        }
         body = { provider, callbackURL, errorCallbackURL, disableRedirect: true };
       }
       const response = await auth.handler(
