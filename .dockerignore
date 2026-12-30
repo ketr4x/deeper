@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/dist
+data
+**/*.sqlite*
+**/*.key
+**/*.pem
+*.log
+.env
+.env.*
+**/.env
+**/.env.*
+test-results
+coverage

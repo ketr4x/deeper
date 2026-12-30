@@ -1,0 +1,23 @@
+{
+  "name": "@deeper/server",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test src/server.test.ts"
+  },
+  "dependencies": {
+    "@deeper/shared": "*",
+    "@fastify/static": "^11.0.0",
+    "better-auth": "^1.7.32",
+    "fastify": "^5.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10"
+  }
+}

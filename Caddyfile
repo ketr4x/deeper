@@ -1,0 +1,14 @@
+# Replace with your domain name (e.g. deeper.yourdomain.com) on Oracle Cloud Ampere.
+# Caddy automatically provisions and renews Let's Encrypt HTTPS certificates.
+{$DEEPER_DOMAIN::80} {
+  encode zstd gzip
+
+  # Disable buffering on Server-Sent Events stream for live paint updates
+  handle /api/events {
+    reverse_proxy deeper:3001 {
+      flush_interval -1
+    }
+  }
+
+  reverse_proxy deeper:3001
+}

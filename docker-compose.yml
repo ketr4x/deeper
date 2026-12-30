@@ -1,0 +1,39 @@
+services:
+  deeper:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: deeper-app
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3001
+      DATA_DIR: /app/data
+    volumes:
+      - deeper_data:/app/data
+
+  # Uncomment on Oracle Cloud Ampere with a domain pointing to your VM for automatic HTTPS:
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: deeper-caddy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - deeper
+
+volumes:
+  deeper_data:
+  caddy_data:
+  caddy_config:
